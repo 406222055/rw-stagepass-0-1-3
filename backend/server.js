@@ -360,6 +360,92 @@ function settlePerformance(store, performanceId, payload) {
   return settlement;
 }
 
+function formatDateTimeCsv(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+}
+
+function escapeCsvField(value) {
+  const str = String(value ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+    return '"' + str.replace(/"/g, '""') + '"';
+  }
+  return str;
+}
+
+function assertOrganizerPermission(performance, organizer) {
+  if (!organizer || String(organizer).trim() !== String(performance.organizer).trim()) {
+    const error = new Error('您不是该场次的主办方，无权导出该场次数据');
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
+function exportPerformanceOrders(store, performanceId, organizer) {
+  const performance = store.performances.find(item => item.id === performanceId);
+  if (!performance) {
+    const error = new Error('场次不存在');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  assertOrganizerPermission(performance, organizer);
+
+  const orders = store.orders
+    .filter(item => item.performanceId === performanceId)
+    .slice()
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  const headers = ['订单号', '购票人姓名', '电话', '票种', '数量', '渠道', '购票时间', '核销状态'];
+  const rows = orders.map(order => {
+    const ticketType = performance.ticketTypes.find(t => t.id === order.ticketTypeId);
+    const ticketTypeName = ticketType?.name || '';
+    let checkinStatus;
+    if (order.checkedIn >= order.quantity) {
+      checkinStatus = '已全部核销';
+    } else if (order.checkedIn > 0) {
+      checkinStatus = `部分核销(${order.checkedIn}/${order.quantity})`;
+    } else {
+      checkinStatus = '未核销';
+    }
+    return [
+      order.id,
+      order.buyerName,
+      order.buyerPhone,
+      ticketTypeName,
+      order.quantity,
+      order.channel,
+      formatDateTimeCsv(order.createdAt),
+      checkinStatus
+    ];
+  });
+
+  const csvLines = [headers, ...rows];
+  const csvContent = '\uFEFF' + csvLines.map(row => row.map(escapeCsvField).join(',')).join('\r\n');
+  return {
+    filename: `${performance.title}_购票核销名单_${formatDateTimeCsv(new Date().toISOString()).replace(/[: ]/g, '-')}.csv`,
+    content: csvContent,
+    performance
+  };
+}
+
+function sendCsv(res, filename, content) {
+  const encodedFilename = encodeURIComponent(filename);
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${encodedFilename}"; filename*=UTF-8''${encodedFilename}`,
+    'Content-Length': Buffer.byteLength(content)
+  });
+  res.end(content);
+}
+
 function serveStatic(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const requestedPath = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -440,9 +526,17 @@ async function handleApi(req, res) {
       return;
     }
 
+    const exportMatch = url.pathname.match(/^\/api\/performances\/([^/]+)\/export$/);
+    if (req.method === 'GET' && exportMatch) {
+      const organizer = url.searchParams.get('organizer');
+      const result = exportPerformanceOrders(store, exportMatch[1], organizer);
+      sendCsv(res, result.filename, result.content);
+      return;
+    }
+
     sendError(res, 404, '接口不存在');
   } catch (error) {
-    sendError(res, 400, error.message);
+    sendError(res, error.statusCode || 400, error.message);
   }
 }
 

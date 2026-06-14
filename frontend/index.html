@@ -13,7 +13,15 @@
           <p class="eyebrow">小型剧场工作台</p>
           <h1>rw-stagepass</h1>
         </div>
-        <button class="icon-btn" id="refreshBtn" title="刷新数据" aria-label="刷新数据">↻</button>
+        <div class="topbar-right">
+          <label class="organizer-label">
+            当前主办方
+            <select id="organizerSelect" aria-label="选择当前主办方身份">
+              <option value="">（请选择）</option>
+            </select>
+          </label>
+          <button class="icon-btn" id="refreshBtn" title="刷新数据" aria-label="刷新数据">↻</button>
+        </div>
       </header>
 
       <section class="stats" aria-label="运营数据">
@@ -142,6 +150,7 @@
       </form>
     </dialog>
 
+    <div id="toast" class="toast"></div>
     <script src="./app.js"></script>
   </body>
 </html>

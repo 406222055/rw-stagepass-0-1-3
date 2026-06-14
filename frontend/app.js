@@ -12,6 +12,7 @@ const money = new Intl.NumberFormat('zh-CN', {
 
 const elements = {
   refreshBtn: document.querySelector('#refreshBtn'),
+  organizerSelect: document.querySelector('#organizerSelect'),
   venueSelect: document.querySelector('#venueSelect'),
   statusFilter: document.querySelector('#statusFilter'),
   performanceForm: document.querySelector('#performanceForm'),
@@ -26,7 +27,8 @@ const elements = {
   actionForm: document.querySelector('#actionForm'),
   dialogTitle: document.querySelector('#dialogTitle'),
   dialogBody: document.querySelector('#dialogBody'),
-  dialogSubmit: document.querySelector('#dialogSubmit')
+  dialogSubmit: document.querySelector('#dialogSubmit'),
+  toast: document.querySelector('#toast')
 };
 
 async function request(path, options = {}) {
@@ -79,6 +81,29 @@ function renderStats() {
   elements.pendingCheckin.textContent = stats.pendingCheckin;
 }
 
+function renderOrganizerOptions() {
+  const current = elements.organizerSelect.value || '';
+  const organizers = [...new Set(state.dashboard.performances.map(item => item.organizer))];
+  elements.organizerSelect.innerHTML = [
+    '<option value="">（请选择）</option>',
+    ...organizers.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+  ].join('');
+  if (organizers.includes(current)) {
+    elements.organizerSelect.value = current;
+  }
+}
+
+let toastTimer = null;
+function showToast(message, type) {
+  if (!elements.toast) return;
+  clearTimeout(toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.className = 'toast visible' + (type === 'error' ? ' toast-error' : '');
+  toastTimer = setTimeout(() => {
+    elements.toast.className = 'toast';
+  }, 3500);
+}
+
 function renderVenueOptions() {
   elements.venueSelect.innerHTML = state.dashboard.venues
     .map(venue => `<option value="${venue.id}">${escapeHtml(venue.name)} · ${venue.capacity}人</option>`)
@@ -129,6 +154,7 @@ function renderPerformances() {
       </div>
       <div class="card-actions">
         <button class="primary-btn" data-action="sell" data-id="${item.id}">售票</button>
+        <button class="secondary-btn" data-action="export" data-id="${item.id}" data-organizer="${escapeHtml(item.organizer)}">导出名单</button>
         <button class="secondary-btn" data-action="finish" data-id="${item.id}">结束</button>
         <button class="secondary-btn" data-action="settle" data-id="${item.id}">结算</button>
         <button class="danger-btn" data-action="cancel" data-id="${item.id}">取消</button>
@@ -165,6 +191,7 @@ function renderOrders() {
 function render() {
   if (!state.dashboard) return;
   renderStats();
+  renderOrganizerOptions();
   renderVenueOptions();
   renderStatusOptions();
   renderPerformances();
@@ -313,6 +340,36 @@ function openSettleDialog(performance) {
   elements.actionDialog.showModal();
 }
 
+async function handleExport(performanceId) {
+  const organizer = (elements.organizerSelect.value || '').trim();
+  if (!organizer) {
+    showToast('请先在顶部选择当前主办方身份', 'error');
+    return;
+  }
+  const url = `/api/performances/${performanceId}/export?organizer=${encodeURIComponent(organizer)}`;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({ error: '导出失败' }));
+      throw new Error(data.error || '导出失败');
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename\*?=(?:UTF-8'')?([^;]+)/i);
+    const filename = match ? decodeURIComponent(match[1].replace(/"/g, '')) : 'export.csv';
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+    showToast('导出成功，文件已开始下载');
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
+
 async function setPerformanceStatus(performanceId, status) {
   await request(`/api/performances/${performanceId}/status`, {
     method: 'PATCH',
@@ -329,6 +386,9 @@ async function handleListClick(event) {
 
   if (action === 'sell') {
     openSellDialog(findPerformance(id));
+  }
+  if (action === 'export') {
+    await handleExport(id);
   }
   if (action === 'checkin') {
     openCheckinDialog(findOrder(id));
