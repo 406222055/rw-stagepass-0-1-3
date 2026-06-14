@@ -1,7 +1,8 @@
 const state = {
   dashboard: null,
   statusFilter: 'all',
-  pendingAction: null
+  pendingAction: null,
+  currentOrganizer: ''
 };
 
 const money = new Intl.NumberFormat('zh-CN', {
@@ -66,6 +67,23 @@ function getBadgeClass(status) {
   if (status === 'settled' || status === 'finished') return 'done';
   if (status === 'planned' || status === 'locked') return 'warning';
   return '';
+}
+
+async function loadOrganizer() {
+  const data = await request('/api/auth/organizer');
+  state.currentOrganizer = data.organizer || '';
+  if (elements.organizerSelect && state.currentOrganizer) {
+    elements.organizerSelect.value = state.currentOrganizer;
+  }
+}
+
+async function setOrganizer(organizer) {
+  const data = await request('/api/auth/organizer', {
+    method: 'POST',
+    body: JSON.stringify({ organizer })
+  });
+  state.currentOrganizer = data.organizer || '';
+  return data.organizer;
 }
 
 async function loadDashboard() {
@@ -341,14 +359,13 @@ function openSettleDialog(performance) {
 }
 
 async function handleExport(performanceId) {
-  const organizer = (elements.organizerSelect.value || '').trim();
-  if (!organizer) {
+  if (!state.currentOrganizer) {
     showToast('请先在顶部选择当前主办方身份', 'error');
     return;
   }
-  const url = `/api/performances/${performanceId}/export?organizer=${encodeURIComponent(organizer)}`;
+  const url = `/api/performances/${performanceId}/export`;
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { credentials: 'same-origin' });
     if (!response.ok) {
       const data = await response.json().catch(() => ({ error: '导出失败' }));
       throw new Error(data.error || '导出失败');
@@ -423,10 +440,33 @@ elements.statusFilter.addEventListener('change', event => {
   state.statusFilter = event.target.value;
   renderPerformances();
 });
+elements.organizerSelect.addEventListener('change', async event => {
+  const organizer = event.target.value || '';
+  try {
+    await setOrganizer(organizer);
+    if (organizer) {
+      showToast(`已切换到主办方身份：${organizer}`);
+    } else {
+      showToast('已退出主办方身份');
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+});
 elements.performanceList.addEventListener('click', handleListClick);
 elements.orderList.addEventListener('click', handleListClick);
 elements.actionForm.addEventListener('submit', handleDialogSubmit);
 
-loadDashboard().catch(error => {
-  elements.performanceList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
-});
+async function init() {
+  try {
+    await loadOrganizer();
+  } catch (e) {
+  }
+  try {
+    await loadDashboard();
+  } catch (error) {
+    elements.performanceList.innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+init();

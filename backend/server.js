@@ -56,6 +56,31 @@ function sendError(res, statusCode, message) {
   sendJson(res, statusCode, { error: message });
 }
 
+function parseCookies(req) {
+  const list = {};
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return list;
+  cookieHeader.split(';').forEach(cookie => {
+    const [name, ...rest] = cookie.split('=');
+    if (name) {
+      list[name.trim()] = decodeURIComponent(rest.join('=').trim());
+    }
+  });
+  return list;
+}
+
+const ORGANIZER_COOKIE = 'current_organizer';
+
+function getCurrentOrganizer(req) {
+  const cookies = parseCookies(req);
+  return cookies[ORGANIZER_COOKIE] || '';
+}
+
+function setOrganizerCookie(res, organizer) {
+  const value = encodeURIComponent(organizer || '');
+  res.setHeader('Set-Cookie', `${ORGANIZER_COOKIE}=${value}; Path=/; SameSite=Lax; Max-Age=${organizer ? 86400 * 7 : 0}`);
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -381,7 +406,12 @@ function escapeCsvField(value) {
 }
 
 function assertOrganizerPermission(performance, organizer) {
-  if (!organizer || String(organizer).trim() !== String(performance.organizer).trim()) {
+  if (!organizer || !String(organizer).trim()) {
+    const error = new Error('请先选择当前主办方身份');
+    error.statusCode = 401;
+    throw error;
+  }
+  if (String(organizer).trim() !== String(performance.organizer).trim()) {
     const error = new Error('您不是该场次的主办方，无权导出该场次数据');
     error.statusCode = 403;
     throw error;
@@ -526,9 +556,28 @@ async function handleApi(req, res) {
       return;
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/auth/organizer') {
+      const payload = await readBody(req);
+      const organizer = String(payload.organizer || '').trim();
+      if (!organizer) {
+        setOrganizerCookie(res, '');
+        sendJson(res, 200, { organizer: '' });
+        return;
+      }
+      setOrganizerCookie(res, organizer);
+      sendJson(res, 200, { organizer });
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/auth/organizer') {
+      const organizer = getCurrentOrganizer(req);
+      sendJson(res, 200, { organizer });
+      return;
+    }
+
     const exportMatch = url.pathname.match(/^\/api\/performances\/([^/]+)\/export$/);
     if (req.method === 'GET' && exportMatch) {
-      const organizer = url.searchParams.get('organizer');
+      const organizer = getCurrentOrganizer(req);
       const result = exportPerformanceOrders(store, exportMatch[1], organizer);
       sendCsv(res, result.filename, result.content);
       return;

@@ -40,7 +40,7 @@
       "settlementStatus": "open",
       "notes": "需要 2 支手持麦和基础灯光。",
       "createdAt": "2026-06-12T09:00:00.000Z",
-      "updatedAt": "2026-06-12T09:00:00.000Z",
+      "updatedAt": "2026-06-14T04:49:39.853Z",
       "ticketTypes": [
         {
           "id": "tic-demo-001-a",
@@ -55,7 +55,7 @@
           "name": "普通票",
           "price": 128,
           "total": 80,
-          "sold": 12,
+          "sold": 15,
           "checkedIn": 0
         }
       ]
@@ -115,6 +115,20 @@
       "status": "paid",
       "checkCode": "SP-2402",
       "createdAt": "2026-06-12T12:10:00.000Z"
+    },
+    {
+      "id": "ord-1761b0e9-dbc4-413e-bf84-ce77f0bb2649",
+      "performanceId": "per-demo-001",
+      "ticketTypeId": "tic-demo-001-b",
+      "buyerName": "API测试用户",
+      "buyerPhone": "13912345678",
+      "channel": "API测试",
+      "quantity": 3,
+      "checkedIn": 0,
+      "amount": 384,
+      "status": "paid",
+      "checkCode": "SP-2403",
+      "createdAt": "2026-06-14T04:49:39.854Z"
     }
   ],
   "settlements": []
