@@ -69,17 +69,57 @@ function parseCookies(req) {
   return list;
 }
 
-const ORGANIZER_COOKIE = 'current_organizer';
+const SESSION_COOKIE = 'auth_session_id';
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+const sessions = new Map();
+
+function generateSessionId() {
+  return `sess_${randomUUID().replace(/-/g, '')}_${Date.now().toString(36)}`;
+}
 
 function getCurrentOrganizer(req) {
   const cookies = parseCookies(req);
-  return cookies[ORGANIZER_COOKIE] || '';
+  const sessionId = cookies[SESSION_COOKIE];
+  if (!sessionId) return '';
+  const session = sessions.get(sessionId);
+  if (!session) return '';
+  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
+    sessions.delete(sessionId);
+    return '';
+  }
+  return session.organizer || '';
 }
 
-function setOrganizerCookie(res, organizer) {
-  const value = encodeURIComponent(organizer || '');
-  res.setHeader('Set-Cookie', `${ORGANIZER_COOKIE}=${value}; Path=/; SameSite=Lax; Max-Age=${organizer ? 86400 * 7 : 0}`);
+function setSessionCookie(res, sessionId) {
+  const value = encodeURIComponent(sessionId || '');
+  const maxAge = sessionId ? Math.floor(SESSION_TTL_MS / 1000) : 0;
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${value}; Path=/; SameSite=Lax; HttpOnly; Max-Age=${maxAge}`);
 }
+
+function createSession(organizer) {
+  const sessionId = generateSessionId();
+  sessions.set(sessionId, {
+    organizer: String(organizer).trim(),
+    createdAt: Date.now()
+  });
+  return sessionId;
+}
+
+function destroySession(sessionId) {
+  sessions.delete(sessionId);
+}
+
+function cleanupExpiredSessions() {
+  const now = Date.now();
+  for (const [id, session] of sessions) {
+    if (now - session.createdAt > SESSION_TTL_MS) {
+      sessions.delete(id);
+    }
+  }
+}
+
+setInterval(cleanupExpiredSessions, 60 * 60 * 1000);
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -574,13 +614,19 @@ async function handleApi(req, res) {
         e.statusCode = 401;
         throw e;
       }
-      setOrganizerCookie(res, organizer);
+      const sessionId = createSession(organizer);
+      setSessionCookie(res, sessionId);
       sendJson(res, 200, { organizer, authenticated: true });
       return;
     }
 
     if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
-      setOrganizerCookie(res, '');
+      const cookies = parseCookies(req);
+      const sessionId = cookies[SESSION_COOKIE];
+      if (sessionId) {
+        destroySession(sessionId);
+      }
+      setSessionCookie(res, '');
       sendJson(res, 200, { organizer: '', authenticated: false });
       return;
     }
