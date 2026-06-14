@@ -2,7 +2,9 @@ const state = {
   dashboard: null,
   statusFilter: 'all',
   pendingAction: null,
-  currentOrganizer: ''
+  currentOrganizer: '',
+  authenticated: false,
+  pendingLoginOrganizer: ''
 };
 
 const money = new Intl.NumberFormat('zh-CN', {
@@ -14,6 +16,11 @@ const money = new Intl.NumberFormat('zh-CN', {
 const elements = {
   refreshBtn: document.querySelector('#refreshBtn'),
   organizerSelect: document.querySelector('#organizerSelect'),
+  logoutBtn: document.querySelector('#logoutBtn'),
+  loginDialog: document.querySelector('#loginDialog'),
+  loginForm: document.querySelector('#loginForm'),
+  loginOrganizerName: document.querySelector('#loginOrganizerName'),
+  loginMessage: document.querySelector('#loginMessage'),
   venueSelect: document.querySelector('#venueSelect'),
   statusFilter: document.querySelector('#statusFilter'),
   performanceForm: document.querySelector('#performanceForm'),
@@ -72,18 +79,53 @@ function getBadgeClass(status) {
 async function loadOrganizer() {
   const data = await request('/api/auth/organizer');
   state.currentOrganizer = data.organizer || '';
+  state.authenticated = !!data.authenticated;
   if (elements.organizerSelect && state.currentOrganizer) {
     elements.organizerSelect.value = state.currentOrganizer;
   }
+  updateOrganizerStatus();
 }
 
-async function setOrganizer(organizer) {
-  const data = await request('/api/auth/organizer', {
+async function loginOrganizer(organizer, contactPhone) {
+  const data = await request('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ organizer })
+    body: JSON.stringify({ organizer, contactPhone })
   });
   state.currentOrganizer = data.organizer || '';
+  state.authenticated = !!data.authenticated;
+  updateOrganizerStatus();
   return data.organizer;
+}
+
+async function logoutOrganizer() {
+  const data = await request('/api/auth/logout', { method: 'POST' });
+  state.currentOrganizer = '';
+  state.authenticated = false;
+  if (elements.organizerSelect) {
+    elements.organizerSelect.value = '';
+  }
+  updateOrganizerStatus();
+  return data;
+}
+
+function updateOrganizerStatus() {
+  const label = document.querySelector('.organizer-status');
+  if (label) {
+    if (state.authenticated) {
+      label.textContent = `已认证：${state.currentOrganizer}`;
+      label.className = 'organizer-status auth-ok';
+    } else {
+      label.textContent = '未认证';
+      label.className = 'organizer-status auth-none';
+    }
+  }
+  const logoutBtn = elements.logoutBtn;
+  if (logoutBtn) {
+    logoutBtn.style.display = state.authenticated ? '' : 'none';
+  }
+  if (elements.organizerSelect) {
+    elements.organizerSelect.disabled = state.authenticated;
+  }
 }
 
 async function loadDashboard() {
@@ -442,17 +484,82 @@ elements.statusFilter.addEventListener('change', event => {
 });
 elements.organizerSelect.addEventListener('change', async event => {
   const organizer = event.target.value || '';
-  try {
-    await setOrganizer(organizer);
-    if (organizer) {
-      showToast(`已切换到主办方身份：${organizer}`);
-    } else {
-      showToast('已退出主办方身份');
-    }
-  } catch (error) {
-    showToast(error.message, 'error');
+  if (!organizer) return;
+  if (state.authenticated) {
+    showToast('当前已认证，如需切换请先退出登录', 'error');
+    elements.organizerSelect.value = state.currentOrganizer;
+    return;
+  }
+  state.pendingLoginOrganizer = organizer;
+  if (elements.loginOrganizerName) {
+    elements.loginOrganizerName.textContent = organizer;
+  }
+  if (elements.loginMessage) {
+    elements.loginMessage.textContent = '';
+  }
+  if (elements.loginForm) {
+    elements.loginForm.contactPhone.value = '';
+  }
+  if (elements.loginDialog) {
+    elements.loginDialog.showModal();
   }
 });
+
+if (elements.logoutBtn) {
+  elements.logoutBtn.addEventListener('click', async () => {
+    try {
+      await logoutOrganizer();
+      showToast('已退出主办方身份');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  });
+}
+
+if (elements.loginForm) {
+  elements.loginForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!state.pendingLoginOrganizer) return;
+    const contactPhone = elements.loginForm.contactPhone.value.trim();
+    if (elements.loginMessage) {
+      elements.loginMessage.textContent = '';
+    }
+    try {
+      await loginOrganizer(state.pendingLoginOrganizer, contactPhone);
+      if (elements.loginDialog) {
+        elements.loginDialog.close();
+      }
+      showToast(`认证成功，当前身份：${state.currentOrganizer}`);
+    } catch (error) {
+      if (elements.loginMessage) {
+        elements.loginMessage.textContent = error.message;
+      }
+    }
+  });
+}
+
+if (elements.loginDialog) {
+  elements.loginDialog.addEventListener('cancel', () => {
+    if (!state.authenticated && elements.organizerSelect) {
+      elements.organizerSelect.value = '';
+    }
+    state.pendingLoginOrganizer = '';
+  });
+}
+
+const loginCancelBtn = document.querySelector('#loginCancelBtn');
+const loginCancel2 = document.querySelector('#loginCancel2');
+function closeLoginDialog() {
+  if (elements.loginDialog) {
+    elements.loginDialog.close();
+  }
+  if (!state.authenticated && elements.organizerSelect) {
+    elements.organizerSelect.value = '';
+  }
+  state.pendingLoginOrganizer = '';
+}
+if (loginCancelBtn) loginCancelBtn.addEventListener('click', closeLoginDialog);
+if (loginCancel2) loginCancel2.addEventListener('click', closeLoginDialog);
 elements.performanceList.addEventListener('click', handleListClick);
 elements.orderList.addEventListener('click', handleListClick);
 elements.actionForm.addEventListener('submit', handleDialogSubmit);

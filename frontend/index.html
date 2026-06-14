@@ -14,12 +14,16 @@
           <h1>rw-stagepass</h1>
         </div>
         <div class="topbar-right">
-          <label class="organizer-label">
-            当前主办方
-            <select id="organizerSelect" aria-label="选择当前主办方身份">
-              <option value="">（请选择）</option>
-            </select>
-          </label>
+          <div class="organizer-area">
+            <label class="organizer-label">
+              当前主办方
+              <select id="organizerSelect" aria-label="选择当前主办方身份">
+                <option value="">（请选择）</option>
+              </select>
+            </label>
+            <span class="organizer-status auth-none">未认证</span>
+            <button class="logout-btn" id="logoutBtn" title="退出登录" style="display:none">退出</button>
+          </div>
           <button class="icon-btn" id="refreshBtn" title="刷新数据" aria-label="刷新数据">↻</button>
         </div>
       </header>
@@ -146,6 +150,30 @@
         <menu>
           <button value="cancel">取消</button>
           <button id="dialogSubmit" class="primary-btn" value="default">保存</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="loginDialog">
+      <form id="loginForm">
+        <div class="dialog-title">
+          <h3>主办方身份认证</h3>
+          <button class="icon-btn" type="button" id="loginCancelBtn" aria-label="关闭">×</button>
+        </div>
+        <div class="dialog-fields">
+          <div class="login-organizer-name">
+            <span class="login-label">主办方：</span>
+            <strong id="loginOrganizerName"></strong>
+          </div>
+          <label>
+            联系电话（请输入主办方登记的联系电话以验证身份）
+            <input name="contactPhone" required placeholder="例如：13800138000" autocomplete="off" />
+          </label>
+          <p class="form-message" id="loginMessage" role="alert"></p>
+        </div>
+        <menu>
+          <button type="button" id="loginCancel2">取消</button>
+          <button type="submit" class="primary-btn">确认登录</button>
         </menu>
       </form>
     </dialog>

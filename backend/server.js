@@ -556,22 +556,38 @@ async function handleApi(req, res) {
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/auth/organizer') {
+    if (req.method === 'POST' && url.pathname === '/api/auth/login') {
       const payload = await readBody(req);
       const organizer = String(payload.organizer || '').trim();
-      if (!organizer) {
-        setOrganizerCookie(res, '');
-        sendJson(res, 200, { organizer: '' });
-        return;
+      const contactPhone = String(payload.contactPhone || '').trim();
+      if (!organizer || !contactPhone) {
+        const e = new Error('主办方名称和联系电话不能为空');
+        e.statusCode = 400;
+        throw e;
+      }
+      const matched = store.performances.some(item =>
+        String(item.organizer).trim() === organizer &&
+        String(item.contactPhone).trim() === contactPhone
+      );
+      if (!matched) {
+        const e = new Error('主办方名称与联系电话不匹配，认证失败');
+        e.statusCode = 401;
+        throw e;
       }
       setOrganizerCookie(res, organizer);
-      sendJson(res, 200, { organizer });
+      sendJson(res, 200, { organizer, authenticated: true });
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+      setOrganizerCookie(res, '');
+      sendJson(res, 200, { organizer: '', authenticated: false });
       return;
     }
 
     if (req.method === 'GET' && url.pathname === '/api/auth/organizer') {
       const organizer = getCurrentOrganizer(req);
-      sendJson(res, 200, { organizer });
+      sendJson(res, 200, { organizer, authenticated: !!organizer });
       return;
     }
 
